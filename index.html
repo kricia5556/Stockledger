@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StockLedger — Thread & Raw Materials</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap');
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --ink:#1a1a2e;--ink-mid:#3d3d5c;--ink-light:#7b7b9e;
+  --rule:#e0dff0;--bg:#f7f6fb;--surface:#fff;
+  --accent:#4f46e5;--accent-lt:#ede9fe;
+  --buy:#059669;--buy-lt:#d1fae5;
+  --iss:#dc6b19;--iss-lt:#ffedd5;
+  --master:#7c3aed;--master-lt:#f3e8ff;
+  --danger:#dc2626;--warn:#d97706;--warn-lt:#fef3c7;
+  --mono:'IBM Plex Mono',monospace;--sans:'IBM Plex Sans',sans-serif;
+  --radius:6px;--shadow:0 1px 4px rgba(26,26,46,.10);
+}
+body{font-family:var(--sans);background:var(--bg);color:var(--ink);font-size:14px;min-height:100vh}
+
+/* Setup banner */
+#setup-banner{background:var(--warn-lt);border-bottom:2px solid var(--warn);padding:12px 24px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#url-input{flex:1;min-width:260px;border:1px solid var(--warn);border-radius:var(--radius);padding:8px 12px;font-family:var(--mono);font-size:12px;background:#fff;outline:none}
+#url-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-lt)}
+
+/* Header */
+header{background:var(--ink);color:#fff;padding:0 20px;display:flex;align-items:center;justify-content:space-between;height:54px;position:sticky;top:0;z-index:100;gap:12px}
+.logo{font-family:var(--mono);font-size:14px;letter-spacing:.04em;white-space:nowrap}
+.logo span{color:#818cf8}
+.nav-tabs{display:flex;gap:3px;flex-wrap:nowrap}
+.nav-tab{background:none;border:none;color:rgba(255,255,255,.55);font-family:var(--sans);font-size:13px;font-weight:500;padding:6px 12px;border-radius:var(--radius);cursor:pointer;transition:background .15s,color .15s;white-space:nowrap}
+.nav-tab:hover{background:rgba(255,255,255,.08);color:#fff}
+.nav-tab.active{background:var(--accent);color:#fff}
+.nav-tab.master-tab.active{background:var(--master)}
+#conn-pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-family:var(--mono);padding:5px 10px;border-radius:20px;background:rgba(0,0,0,.2);color:#fff;white-space:nowrap;flex-shrink:0}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0}
+.dot-ok{background:#34d399}.dot-err{background:#f87171}.dot-spin{background:#fbbf24;animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* Loader */
+#loader{position:fixed;inset:0;background:rgba(26,26,46,.4);display:none;align-items:center;justify-content:center;z-index:999}
+#loader.show{display:flex}
+.spinner{width:44px;height:44px;border:4px solid rgba(255,255,255,.2);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* Pages */
+.page{display:none;padding:24px 20px;max-width:1300px;margin:0 auto}
+.page.active{display:block}
+.section-title{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-light);margin-bottom:14px;border-bottom:1px solid var(--rule);padding-bottom:7px}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-bottom:18px}
+
+/* Forms */
+.form-grid{display:grid;gap:12px}
+.cols-3{grid-template-columns:1fr 1fr 1fr}
+.cols-4{grid-template-columns:1fr 1fr 1fr 1fr}
+label{display:block;font-size:11px;font-weight:600;color:var(--ink-mid);margin-bottom:4px;letter-spacing:.04em;text-transform:uppercase}
+input,select{width:100%;border:1px solid var(--rule);border-radius:var(--radius);padding:8px 10px;font-family:var(--sans);font-size:13px;color:var(--ink);background:var(--bg);outline:none;transition:border .15s,box-shadow .15s}
+input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-lt);background:#fff}
+input[readonly]{background:#f0f0f8;cursor:default;color:var(--ink-mid)}
+input.fifo-auto{background:#e8f5e9;color:var(--buy);font-weight:600;font-family:var(--mono)}
+
+/* Buttons */
+.btn{display:inline-flex;align-items:center;gap:6px;border:none;border-radius:var(--radius);padding:9px 16px;font-family:var(--sans);font-size:13px;font-weight:600;cursor:pointer;transition:opacity .15s,transform .1s}
+.btn:active{transform:scale(.98)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-buy{background:var(--buy);color:#fff}
+.btn-issue{background:var(--iss);color:#fff}
+.btn-master{background:var(--master);color:#fff}
+.btn-ghost{background:transparent;color:var(--ink-mid);border:1px solid var(--rule)}
+.btn:not(:disabled):hover{opacity:.88}
+.btn-row{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+.btn-sm{padding:5px 12px;font-size:12px}
+
+/* Tables */
+.tbl-wrap{overflow-x:auto;border-radius:var(--radius);border:1px solid var(--rule)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+thead tr{background:var(--ink);color:#fff}
+thead th{padding:10px 12px;text-align:left;font-family:var(--mono);font-size:11px;letter-spacing:.06em;font-weight:600;white-space:nowrap}
+tbody tr{border-bottom:1px solid var(--rule)}
+tbody tr:last-child{border-bottom:none}
+tbody tr:hover{background:var(--accent-lt)}
+tbody td{padding:8px 12px;vertical-align:middle}
+.num{font-family:var(--mono);text-align:right}
+.total-row td{font-weight:600;background:var(--ink);color:#fff;font-family:var(--mono)}
+
+/* Badges */
+.badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600;font-family:var(--mono)}
+.badge-buy{background:var(--buy-lt);color:var(--buy)}
+.badge-iss{background:var(--iss-lt);color:var(--iss)}
+.badge-lot{background:var(--accent-lt);color:var(--accent)}
+.badge-master{background:var(--master-lt);color:var(--master)}
+
+/* Stats */
+.stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
+.stat-card{background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);padding:14px 16px}
+.stat-label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-light);font-weight:600}
+.stat-val{font-family:var(--mono);font-size:20px;font-weight:600;color:var(--ink);margin-top:4px}
+
+/* Filters */
+.filter-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:16px}
+.fg{display:flex;flex-direction:column;gap:4px}
+.fg input,.fg select{min-width:120px}
+
+/* Master tab layout */
+.master-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.master-section{background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+.master-section-head{background:var(--ink);color:#fff;padding:12px 16px;display:flex;align-items:center;justify-content:space-between}
+.master-section-head h3{font-family:var(--mono);font-size:12px;letter-spacing:.06em}
+.master-section-body{padding:14px}
+.master-add-row{display:flex;gap:8px;margin-bottom:12px}
+.master-add-row input{flex:1}
+.master-list{list-style:none;max-height:340px;overflow-y:auto}
+.master-list li{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;border-radius:var(--radius);font-size:13px;transition:background .1s}
+.master-list li:hover{background:var(--bg)}
+.master-list li .item-extra{font-size:11px;color:var(--ink-light);font-family:var(--mono);margin-left:6px}
+.master-empty{padding:20px;text-align:center;color:var(--ink-light);font-size:12px}
+
+/* FIFO badge */
+.fifo-tag{display:inline-flex;align-items:center;gap:4px;background:#dcfce7;color:#166534;font-size:10px;font-family:var(--mono);padding:2px 7px;border-radius:10px;font-weight:700}
+
+/* Misc */
+.del-btn{background:none;border:none;color:#ccc;cursor:pointer;font-size:14px;transition:color .15s;padding:2px}
+.del-btn:hover{color:var(--danger)}
+.sync-note{font-size:11px;color:var(--ink-light);font-family:var(--mono);margin-left:auto}
+.empty{text-align:center;padding:36px;color:var(--ink-light);font-size:13px}
+.empty-icon{font-size:30px;margin-bottom:8px}
+#toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(30px);background:var(--ink);color:#fff;padding:10px 22px;border-radius:40px;font-size:13px;font-weight:500;opacity:0;transition:all .3s;pointer-events:none;z-index:1000}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.err{background:var(--danger)}
+hr.divider{border:none;border-top:1px solid var(--rule);margin:18px 0}
+.item-row{display:grid;gap:8px;margin-bottom:10px;grid-template-columns:2.5fr 0.8fr 1fr 1fr 1fr auto;align-items:end}
+
+/* Guide modal */
+#guide-modal{display:none;position:fixed;inset:0;background:rgba(26,26,46,.6);z-index:2000;overflow-y:auto;padding:40px 20px}
+.guide-inner{background:#fff;border-radius:10px;max-width:680px;margin:0 auto;padding:28px}
+.guide-step{background:var(--bg);border:1px solid var(--rule);border-radius:var(--radius);padding:12px 16px;margin:8px 0;font-size:13px;line-height:1.7;color:var(--ink-mid)}
+.guide-step b{color:var(--ink)}
+code{background:var(--accent-lt);color:var(--accent);padding:2px 6px;border-radius:4px;font-family:var(--mono);font-size:12px}
+
+@media(max-width:960px){.master-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:900px){.stats-row{grid-template-columns:1fr 1fr}.cols-3,.cols-4{grid-template-columns:1fr 1fr}.item-row{grid-template-columns:1fr 1fr 1fr}}
+@media(max-width:620px){.master-grid{grid-template-columns:1fr}.stats-row{grid-template-columns:1fr}.cols-3,.cols-4{grid-template-columns:1fr}.item-row{grid-template-columns:1fr 1fr}.nav-tab{padding:5px 7px;font-size:12px}}
+</style>
+</head>
+<body>
+
+<!-- Setup Banner -->
+<div id="setup-banner">
+  <b style="color:var(--warn);white-space:nowrap">⚙ Setup:</b>
+  <input type="text" id="url-input" placeholder="https://script.google.com/macros/s/…/exec">
+  <button class="btn btn-primary" onclick="connectSheet()">🔗 Connect</button>
+  <button class="btn btn-ghost" onclick="openGuide()">📋 How to get URL?</button>
+</div>
+
+<header>
+  <div class="logo">Stock<span>Ledger</span></div>
+  <nav class="nav-tabs">
+    <button class="nav-tab" onclick="switchPage('master')">🗂 Master</button>
+    <button class="nav-tab active" onclick="switchPage('purchase')">📦 Purchase</button>
+    <button class="nav-tab" onclick="switchPage('issue')">🧵 Issue</button>
+    <button class="nav-tab" onclick="switchPage('summary')">📊 Summary</button>
+  </nav>
+  <div id="conn-pill"><span class="dot dot-err"></span> Not connected</div>
+</header>
+
+<div id="loader"><div class="spinner"></div></div>
+
+<!-- ═══════════ MASTER PAGE ═══════════ -->
+<div id="page-master" class="page">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:10px">
+    <div>
+      <div style="font-family:var(--mono);font-size:18px;font-weight:600;color:var(--master)">🗂 Master Data</div>
+      <div style="font-size:13px;color:var(--ink-light);margin-top:2px">Define LOT Codes, Items and Vendors — used as dropdowns across all forms</div>
+    </div>
+    <button class="btn btn-ghost btn-sm" onclick="loadAll()">🔄 Refresh</button>
+  </div>
+
+  <div class="master-grid">
+    <!-- LOT CODES -->
+    <div class="master-section">
+      <div class="master-section-head">
+        <h3>LOT CODES</h3>
+        <span class="badge badge-lot" id="lot-count">0</span>
+      </div>
+      <div class="master-section-body">
+        <div class="master-add-row">
+          <input type="text" id="new-lot" placeholder="e.g. LOT-2024-001" onkeydown="if(event.key==='Enter')addMaster('LOT','new-lot')">
+          <button class="btn btn-master btn-sm" onclick="addMaster('LOT','new-lot')">＋ Add</button>
+        </div>
+        <ul class="master-list" id="lot-list-ul"></ul>
+      </div>
+    </div>
+
+    <!-- ITEMS -->
+    <div class="master-section">
+      <div class="master-section-head">
+        <h3>ITEMS / MATERIALS</h3>
+        <span class="badge badge-master" id="item-count">0</span>
+      </div>
+      <div class="master-section-body">
+        <div style="display:grid;grid-template-columns:1fr 0.6fr;gap:6px;margin-bottom:8px">
+          <input type="text" id="new-item" placeholder="Item name" onkeydown="if(event.key==='Enter')addMaster('ITEM','new-item','new-item-unit')">
+          <input type="text" id="new-item-unit" placeholder="Unit (Kg/Mtr)">
+        </div>
+        <div style="margin-bottom:10px">
+          <button class="btn btn-master btn-sm" style="width:100%" onclick="addMaster('ITEM','new-item','new-item-unit')">＋ Add Item</button>
+        </div>
+        <ul class="master-list" id="item-list-ul"></ul>
+      </div>
+    </div>
+
+    <!-- VENDORS -->
+    <div class="master-section">
+      <div class="master-section-head">
+        <h3>VENDORS</h3>
+        <span class="badge" style="background:rgba(255,255,255,.15);color:#fff" id="vendor-count">0</span>
+      </div>
+      <div class="master-section-body">
+        <div class="master-add-row">
+          <input type="text" id="new-vendor" placeholder="Vendor name" onkeydown="if(event.key==='Enter')addMaster('VENDOR','new-vendor')">
+          <button class="btn btn-master btn-sm" onclick="addMaster('VENDOR','new-vendor')">＋ Add</button>
+        </div>
+        <ul class="master-list" id="vendor-list-ul"></ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════ PURCHASE PAGE ═══════════ -->
+<div id="page-purchase" class="page active">
+  <div class="section-title">New Purchase Entry</div>
+  <div class="card">
+    <div class="form-grid cols-3">
+      <div><label>Date</label><input type="date" id="pur-date"></div>
+      <div><label>Invoice / Ref No.</label><input type="text" id="pur-invoice" placeholder="INV-2024-001"></div>
+      <div><label>Vendor Name</label><select id="pur-vendor"><option value="">— Select Vendor —</option></select></div>
+      <div><label>Vendor Contact</label><input type="text" id="pur-contact" placeholder="Phone / email"></div>
+      <div><label>Vendor Address</label><input type="text" id="pur-addr" placeholder="City / address"></div>
+      <div><label>LOT Code</label><select id="pur-lot"><option value="">— Select LOT —</option></select></div>
+    </div>
+    <hr class="divider">
+    <div class="section-title" style="margin-bottom:12px">Items</div>
+    <div style="font-size:11px;font-family:var(--mono);color:var(--ink-light);margin-bottom:8px;display:grid;gap:8px;grid-template-columns:2.5fr 0.8fr 1fr 1fr 1fr auto;padding:0 2px">
+      <span>ITEM / MATERIAL</span><span>UNIT</span><span>RATE ₹</span><span>QTY</span><span>AMOUNT ₹</span><span></span>
+    </div>
+    <div id="pur-rows"></div>
+    <button class="btn btn-ghost btn-sm" style="margin-top:4px" onclick="addPurRow()">＋ Add Row</button>
+    <div class="btn-row">
+      <button class="btn btn-buy" id="btn-save-pur" onclick="savePurchase()" disabled>💾 Save to Google Sheet</button>
+      <button class="btn btn-ghost" onclick="clearPurForm()">✕ Clear</button>
+    </div>
+  </div>
+
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+    <div class="section-title" style="margin:0;border:none">Purchase Register</div>
+    <button class="btn btn-ghost btn-sm" onclick="loadAll()">🔄 Refresh</button>
+    <span class="sync-note" id="pur-sync"></span>
+  </div>
+  <div class="filter-bar">
+    <div class="fg"><label>From</label><input type="date" id="pf-from"></div>
+    <div class="fg"><label>To</label><input type="date" id="pf-to"></div>
+    <div class="fg"><label>Vendor</label><input type="text" id="pf-vendor" placeholder="Filter…"></div>
+    <div class="fg"><label>LOT</label><input type="text" id="pf-lot" placeholder="Filter…"></div>
+    <div class="fg"><label>Item</label><input type="text" id="pf-item" placeholder="Filter…"></div>
+    <button class="btn btn-primary" onclick="renderPurTable()">🔍</button>
+    <button class="btn btn-ghost" onclick="clearFilt('pf-from','pf-to','pf-vendor','pf-lot','pf-item');renderPurTable()">Reset</button>
+  </div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>#</th><th>Date</th><th>Invoice</th><th>Vendor</th><th>Contact</th><th>LOT</th><th>Item</th><th>Unit</th><th>Rate</th><th>Qty</th><th>Amount</th><th></th></tr></thead>
+    <tbody id="pur-tbody"><tr><td colspan="12"><div class="empty"><div class="empty-icon">🔌</div>Connect to load data</div></td></tr></tbody>
+  </table></div>
+</div>
+
+<!-- ═══════════ ISSUE PAGE ═══════════ -->
+<div id="page-issue" class="page">
+  <div class="section-title">New Issue Entry</div>
+  <div class="card">
+    <div class="form-grid cols-4">
+      <div><label>Date</label><input type="date" id="iss-date"></div>
+      <div><label>LOT Code *</label><select id="iss-lot"><option value="">— Select LOT —</option></select></div>
+      <div><label>Issued To / Dept</label><input type="text" id="iss-to" placeholder="Production / Dept…"></div>
+      <div><label>Remark</label><input type="text" id="iss-remark" placeholder="Optional"></div>
+    </div>
+    <hr class="divider">
+    <div class="section-title" style="margin-bottom:8px">Items Issued</div>
+    <div style="background:var(--buy-lt);border-radius:var(--radius);padding:8px 12px;margin-bottom:12px;font-size:12px;color:var(--buy);display:flex;align-items:center;gap:6px">
+      <span class="fifo-tag">FIFO</span>
+      Rate is auto-filled using First-In-First-Out from purchase history. You can override if needed.
+    </div>
+    <div style="font-size:11px;font-family:var(--mono);color:var(--ink-light);margin-bottom:8px;display:grid;gap:8px;grid-template-columns:2.5fr 0.8fr 1fr 1fr 1fr auto;padding:0 2px">
+      <span>ITEM / MATERIAL</span><span>UNIT</span><span>FIFO RATE ₹</span><span>QTY</span><span>AMOUNT ₹</span><span></span>
+    </div>
+    <div id="iss-rows"></div>
+    <button class="btn btn-ghost btn-sm" style="margin-top:4px" onclick="addIssRow()">＋ Add Row</button>
+    <div class="btn-row">
+      <button class="btn btn-issue" id="btn-save-iss" onclick="saveIssue()" disabled>💾 Save to Google Sheet</button>
+      <button class="btn btn-ghost" onclick="clearIssForm()">✕ Clear</button>
+    </div>
+  </div>
+
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+    <div class="section-title" style="margin:0;border:none">Issue Register</div>
+    <button class="btn btn-ghost btn-sm" onclick="loadAll()">🔄 Refresh</button>
+    <span class="sync-note" id="iss-sync"></span>
+  </div>
+  <div class="filter-bar">
+    <div class="fg"><label>From</label><input type="date" id="if-from"></div>
+    <div class="fg"><label>To</label><input type="date" id="if-to"></div>
+    <div class="fg"><label>LOT</label><input type="text" id="if-lot" placeholder="Filter…"></div>
+    <div class="fg"><label>Issued To</label><input type="text" id="if-dept" placeholder="Filter…"></div>
+    <div class="fg"><label>Item</label><input type="text" id="if-item" placeholder="Filter…"></div>
+    <button class="btn btn-primary" onclick="renderIssTable()">🔍</button>
+    <button class="btn btn-ghost" onclick="clearFilt('if-from','if-to','if-lot','if-dept','if-item');renderIssTable()">Reset</button>
+  </div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>#</th><th>Date</th><th>LOT</th><th>Issued To</th><th>Item</th><th>Unit</th><th>FIFO Rate</th><th>Qty</th><th>Amount</th><th>Remark</th><th></th></tr></thead>
+    <tbody id="iss-tbody"><tr><td colspan="11"><div class="empty"><div class="empty-icon">🔌</div>Connect to load data</div></td></tr></tbody>
+  </table></div>
+</div>
+
+<!-- ═══════════ SUMMARY PAGE ═══════════ -->
+<div id="page-summary" class="page">
+  <div class="stats-row">
+    <div class="stat-card"><div class="stat-label">Total Purchased</div><div class="stat-val" style="color:var(--buy)" id="s-pur">—</div></div>
+    <div class="stat-card"><div class="stat-label">Total Issued</div><div class="stat-val" style="color:var(--iss)" id="s-iss">—</div></div>
+    <div class="stat-card"><div class="stat-label">Stock Balance</div><div class="stat-val" id="s-bal">—</div></div>
+    <div class="stat-card"><div class="stat-label">Active LOT Codes</div><div class="stat-val" style="color:var(--accent)" id="s-lots">—</div></div>
+  </div>
+  <div style="display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap;align-items:center">
+    <button class="btn btn-primary" id="stab-item"     onclick="showSumTab('item')">By Item</button>
+    <button class="btn btn-ghost"   id="stab-lot"      onclick="showSumTab('lot')">By LOT Code</button>
+    <button class="btn btn-ghost"   id="stab-movement" onclick="showSumTab('movement')">Movement Ledger</button>
+    <div style="margin-left:auto;display:flex;gap:8px">
+      <button class="btn btn-ghost" onclick="loadAll()">🔄 Refresh</button>
+      <button class="btn btn-ghost" onclick="exportCSV()">⬇ CSV</button>
+      <button class="btn btn-ghost" onclick="window.print()">🖨 Print</button>
+    </div>
+  </div>
+
+  <div id="sum-item">
+    <div class="section-title">Item-wise Inventory Summary</div>
+    <div class="filter-bar">
+      <div class="fg"><label>Item</label><input type="text" id="sf-item" placeholder="Search…"></div>
+      <button class="btn btn-primary" onclick="renderItemSummary()">🔍</button>
+      <button class="btn btn-ghost" onclick="document.getElementById('sf-item').value='';renderItemSummary()">Reset</button>
+    </div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Item / Material</th><th>Unit</th><th>Pur Qty</th><th>Pur Value</th><th>Iss Qty</th><th>Iss Value</th><th>Balance Qty</th><th>Balance Value</th></tr></thead>
+      <tbody id="sum-item-tbody"></tbody>
+    </table></div>
+  </div>
+
+  <div id="sum-lot" style="display:none">
+    <div class="section-title">LOT Code-wise Summary</div>
+    <div class="filter-bar">
+      <div class="fg"><label>LOT Code</label><input type="text" id="sf-lot" placeholder="Search…"></div>
+      <button class="btn btn-primary" onclick="renderLotSummary()">🔍</button>
+      <button class="btn btn-ghost" onclick="document.getElementById('sf-lot').value='';renderLotSummary()">Reset</button>
+    </div>
+    <div id="lot-container"></div>
+  </div>
+
+  <div id="sum-movement" style="display:none">
+    <div class="section-title">Inventory Movement Ledger</div>
+    <div class="filter-bar">
+      <div class="fg"><label>From</label><input type="date" id="mf-from"></div>
+      <div class="fg"><label>To</label><input type="date" id="mf-to"></div>
+      <div class="fg"><label>Type</label><select id="mf-type"><option value="">All</option><option value="purchase">Purchase</option><option value="issue">Issue</option></select></div>
+      <div class="fg"><label>Item</label><input type="text" id="mf-item" placeholder="Search…"></div>
+      <div class="fg"><label>LOT</label><input type="text" id="mf-lot" placeholder="Filter…"></div>
+      <button class="btn btn-primary" onclick="renderMovement()">🔍</button>
+      <button class="btn btn-ghost" onclick="clearFilt('mf-from','mf-to','mf-type','mf-item','mf-lot');renderMovement()">Reset</button>
+    </div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Date</th><th>Type</th><th>Ref / LOT</th><th>Vendor / Dept</th><th>Item</th><th>Unit</th><th>Rate</th><th>IN Qty</th><th>OUT Qty</th><th>Amount</th></tr></thead>
+      <tbody id="mov-tbody"></tbody>
+    </table></div>
+  </div>
+</div>
+
+<!-- Guide Modal -->
+<div id="guide-modal">
+  <div class="guide-inner">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px">
+      <h2 style="font-family:var(--mono);font-size:15px">📋 Google Sheet Setup Guide</h2>
+      <button onclick="closeGuide()" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--ink-mid)">✕</button>
+    </div>
+    <div style="background:var(--accent-lt);border-radius:6px;padding:12px 16px;color:var(--accent);font-size:13px;margin-bottom:14px"><b>One-time setup, ~5 mins.</b> Share the HTML file with your team — everyone pastes the same URL once.</div>
+    <div class="guide-step"><b>Step 1</b> — Go to <a href="https://sheets.google.com" target="_blank" style="color:var(--accent)">sheets.google.com</a> → create a new blank spreadsheet → name it <b>StockLedger</b>.</div>
+    <div class="guide-step"><b>Step 2</b> — Click <b>Extensions → Apps Script</b>. Delete all code. Paste the entire <b>Code.gs</b> file. Click 💾 Save.</div>
+    <div class="guide-step"><b>Step 3</b> — Click <b>Deploy → New deployment</b> → ⚙ gear → <b>Web app</b>.<br>Execute as: <b>Me</b> · Who has access: <b>Anyone</b> → Deploy → Authorize.</div>
+    <div class="guide-step"><b>Step 4</b> — Copy the Web app URL <code>https://script.google.com/macros/s/…/exec</code></div>
+    <div class="guide-step"><b>Step 5</b> — Paste URL in the setup bar above → click <b>Connect</b>. 🟢 = success.</div>
+    <div style="background:var(--warn-lt);border-radius:6px;padding:10px 14px;color:var(--warn);font-size:12px;margin-top:10px"><b>⚠</b> If you ever edit Code.gs, create a <b>New deployment</b> (not update existing) and paste the new URL.</div>
+    <div style="margin-top:16px;text-align:right"><button class="btn btn-primary" onclick="closeGuide()">Got it — Close</button></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ════════════════════════════════════════
+//  STATE
+// ════════════════════════════════════════
+let URL_BASE = localStorage.getItem('sl_url') || '';
+let DB = { purchases:[], issues:[], master:[] };
+let connected = false;
+let purN=0, issN=0;
+const today = new Date().toISOString().slice(0,10);
+
+// ════════════════════════════════════════
+//  INIT
+// ════════════════════════════════════════
+document.getElementById('pur-date').value = today;
+document.getElementById('iss-date').value = today;
+addPurRow(); addIssRow();
+if (URL_BASE) { document.getElementById('url-input').value=URL_BASE; connectSheet(); }
+
+// ════════════════════════════════════════
+//  CONNECTION
+// ════════════════════════════════════════
+async function connectSheet() {
+  const url = document.getElementById('url-input').value.trim();
+  if (!url.startsWith('https://script.google.com')) { toast('⚠ Enter a valid Apps Script URL', true); return; }
+  URL_BASE = url;
+  localStorage.setItem('sl_url', url);
+  setConn('spin');
+  try {
+    const r = await apiGet('ping');
+    if (!r.ok) throw new Error('ping failed');
+    connected = true;
+    setConn('ok');
+    ['btn-save-pur','btn-save-iss'].forEach(id=>document.getElementById(id).disabled=false);
+    document.getElementById('setup-banner').innerHTML =
+      '<span style="color:#059669;font-weight:600">✅ Connected to Google Sheet</span>' +
+      '<button class="btn btn-ghost btn-sm" onclick="disconnectSheet()">Disconnect</button>';
+    document.getElementById('setup-banner').style.cssText='background:#d1fae5;border-color:#059669;padding:10px 24px;display:flex;align-items:center;gap:10px';
+    await loadAll();
+    toast('✅ Connected!');
+  } catch(e) { setConn('err'); toast('❌ Connection failed. Check URL and "Who has access = Anyone".', true); }
+}
+function disconnectSheet() { URL_BASE=''; localStorage.removeItem('sl_url'); location.reload(); }
+function setConn(s) {
+  const el=document.getElementById('conn-pill');
+  if(s==='ok') el.innerHTML='<span class="dot dot-ok"></span> Connected';
+  else if(s==='err') el.innerHTML='<span class="dot dot-err"></span> Not connected';
+  else el.innerHTML='<span class="dot dot-spin"></span> Connecting…';
+}
+
+// ════════════════════════════════════════
+//  API  (GET only — no CORS issues)
+// ════════════════════════════════════════
+async function apiGet(action, data) {
+  let url = URL_BASE + '?action=' + encodeURIComponent(action);
+  if (data) url += '&data=' + encodeURIComponent(JSON.stringify(data));
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('HTTP '+res.status);
+  return res.json();
+}
+async function call(action, data) {
+  loader(true);
+  try { const r=await apiGet(action,data); if(r.error)throw new Error(r.error); return r; }
+  finally { loader(false); }
+}
+
+async function loadAll() {
+  if (!URL_BASE) return;
+  try {
+    loader(true);
+    const [p,i,m] = await Promise.all([apiGet('getPurchases'),apiGet('getIssues'),apiGet('getMaster')]);
+    DB.purchases = (p.rows||[]).map(r=>({
+      id:r.ID, date:String(r.Date||'').slice(0,10), invoice:r.Invoice, vendor:r.Vendor,
+      vendorContact:r.VendorContact, vendorAddr:r.VendorAddr, lot:r.LOTCode,
+      item:r.Item, unit:r.Unit, rate:+r.Rate||0, qty:+r.Qty||0, amount:+r.Amount||0
+    }));
+    DB.issues = (i.rows||[]).map(r=>({
+      id:r.ID, date:String(r.Date||'').slice(0,10), lot:r.LOTCode, issuedTo:r.IssuedTo,
+      remark:r.Remark, item:r.Item, unit:r.Unit,
+      rate:+r.Rate||0, qty:+r.Qty||0, amount:+r.Amount||0, fifoRate:+r.FIFORate||0
+    }));
+    DB.master = (m.rows||[]).map(r=>({ type:r.Type, value:String(r.Value||''), extra:r.Extra||'' }));
+    const now='Synced '+new Date().toLocaleTimeString();
+    setText('pur-sync',now); setText('iss-sync',now);
+    rebuildDropdowns();
+    renderPurTable(); renderIssTable(); renderStatCards();
+    renderMasterLists();
+  } catch(e){ toast('⚠ Refresh failed: '+e.message,true); }
+  finally { loader(false); }
+}
+
+// ════════════════════════════════════════
+//  MASTER DATA
+// ════════════════════════════════════════
+function masterOf(type) {
+  return DB.master.filter(r=>r.type===type).map(r=>r.value).sort((a,b)=>a.localeCompare(b));
+}
+function masterItems() {
+  // Returns {name, unit} objects
+  return DB.master.filter(r=>r.type==='ITEM')
+    .map(r=>({name:r.value, unit:r.extra||''}))
+    .sort((a,b)=>a.name.localeCompare(b.name));
+}
+
+function rebuildDropdowns() {
+  const lots    = masterOf('LOT');
+  const vendors = masterOf('VENDOR');
+  const items   = masterItems();
+
+  // Purchase dropdowns
+  fillSelect('pur-vendor', vendors, '— Select Vendor —');
+  fillSelect('pur-lot',    lots,    '— Select LOT (optional) —');
+
+  // Issue dropdown
+  fillSelect('iss-lot', lots, '— Select LOT —');
+
+  // Refresh open item-row selects
+  document.querySelectorAll('.sel-item').forEach(sel => {
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">— Select Item —</option>' +
+      items.map(it=>`<option value="${esc(it.name)}" data-unit="${esc(it.unit)}">${esc(it.name)}${it.unit?' ('+it.unit+')':''}</option>`).join('');
+    sel.value = cur;
+  });
+}
+
+function fillSelect(id, arr, placeholder) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const cur = el.value;
+  el.innerHTML = `<option value="">${placeholder}</option>` +
+    arr.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');
+  if (cur) el.value = cur;
+}
+
+async function addMaster(type, inputId, extraInputId) {
+  const valEl = document.getElementById(inputId);
+  const val   = valEl.value.trim();
+  if (!val) { toast('⚠ Enter a value first', true); return; }
+  const extra = extraInputId ? document.getElementById(extraInputId).value.trim() : '';
+  if (!connected) { toast('⚠ Connect to Google Sheet first', true); return; }
+  try {
+    const r = await call('saveMaster', {type, value:val, extra});
+    if (r.success===false) { toast('⚠ "'+val+'" already exists in '+type, true); return; }
+    DB.master.push({type, value:val, extra});
+    valEl.value='';
+    if (extraInputId) document.getElementById(extraInputId).value='';
+    rebuildDropdowns();
+    renderMasterLists();
+    toast('✅ Added to '+type);
+  } catch(e){ toast('❌ '+e.message,true); }
+}
+
+async function deleteMasterEntry(type, value) {
+  if (!confirm('Remove "'+value+'" from '+type+'?')) return;
+  try {
+    await call('deleteMaster',{type,value});
+    DB.master = DB.master.filter(r=>!(r.type===type&&r.value===value));
+    rebuildDropdowns(); renderMasterLists();
+    toast('🗑 Removed');
+  } catch(e){ toast('❌ '+e.message,true); }
+}
+
+function renderMasterLists() {
+  // LOT
+  const lots = masterOf('LOT');
+  setText('lot-count', lots.length);
+  document.getElementById('lot-list-ul').innerHTML = lots.length
+    ? lots.map(v=>`<li><span class="badge badge-lot">${esc(v)}</span><button class="del-btn" onclick="deleteMasterEntry('LOT','${esc(v)}')">🗑</button></li>`).join('')
+    : '<div class="master-empty">No LOT codes added yet</div>';
+
+  // ITEMS
+  const items = masterItems();
+  setText('item-count', items.length);
+  document.getElementById('item-list-ul').innerHTML = items.length
+    ? items.map(it=>`<li><span>${esc(it.name)}<span class="item-extra">${esc(it.unit)}</span></span><button class="del-btn" onclick="deleteMasterEntry('ITEM','${esc(it.name)}')">🗑</button></li>`).join('')
+    : '<div class="master-empty">No items added yet</div>';
+
+  // VENDORS
+  const vendors = masterOf('VENDOR');
+  setText('vendor-count', vendors.length);
+  document.getElementById('vendor-list-ul').innerHTML = vendors.length
+    ? vendors.map(v=>`<li><span>${esc(v)}</span><button class="del-btn" onclick="deleteMasterEntry('VENDOR','${esc(v)}')">🗑</button></li>`).join('')
+    : '<div class="master-empty">No vendors added yet</div>';
+}
+
+// ════════════════════════════════════════
+//  FIFO RATE CALCULATOR
+// ════════════════════════════════════════
+function getFIFORate(itemName) {
+  // Build purchase queue sorted by date ascending (oldest first)
+  const purchases = DB.purchases
+    .filter(r => r.item.toLowerCase() === itemName.toLowerCase() && r.qty > 0)
+    .sort((a,b) => a.date.localeCompare(b.date));
+
+  if (!purchases.length) return null;
+
+  // Total issued qty for this item so far
+  const issuedQty = DB.issues
+    .filter(r => r.item.toLowerCase() === itemName.toLowerCase())
+    .reduce((s,r) => s+r.qty, 0);
+
+  // Walk through purchase queue consuming issued qty
+  let remaining = issuedQty;
+  for (const pur of purchases) {
+    if (remaining <= 0) return pur.rate; // next available lot rate
+    remaining -= pur.qty;
+  }
+  // All consumed — return last purchase rate as fallback
+  return purchases[purchases.length-1].rate;
+}
+
+// ════════════════════════════════════════
+//  PURCHASE FORM
+// ════════════════════════════════════════
+function addPurRow() {
+  purN++;
+  const id='pr'+purN;
+  const items = masterItems();
+  const itemOpts = '<option value="">— Select Item —</option>' +
+    items.map(it=>`<option value="${esc(it.name)}" data-unit="${esc(it.unit)}">${esc(it.name)}${it.unit?' ('+it.unit+')':''}</option>`).join('');
+  const d=document.createElement('div');
+  d.id=id; d.className='item-row';
+  d.innerHTML=`
+    <div><select class="sel-item" onchange="onPurItemChange(this)">${itemOpts}</select></div>
+    <div><input type="text" class="p-unit" placeholder="Unit" readonly></div>
+    <div><input type="number" class="p-rate" placeholder="0.00" min="0" step="0.01" oninput="calcAmt(this,'p-rate','p-qty','p-amt')"></div>
+    <div><input type="number" class="p-qty"  placeholder="0"    min="0" step="0.001" oninput="calcAmt(this,'p-rate','p-qty','p-amt')"></div>
+    <div><input type="number" class="p-amt"  readonly></div>
+    <div><button class="del-btn" onclick="document.getElementById('${id}').remove()">🗑</button></div>`;
+  document.getElementById('pur-rows').appendChild(d);
+}
+function onPurItemChange(sel) {
+  const opt = sel.options[sel.selectedIndex];
+  const row = sel.closest('.item-row');
+  row.querySelector('.p-unit').value = opt.dataset.unit||'';
+}
+function clearPurForm() {
+  ['pur-date','pur-invoice','pur-contact','pur-addr'].forEach(id=>v(id,''));
+  document.getElementById('pur-vendor').value='';
+  document.getElementById('pur-lot').value='';
+  document.getElementById('pur-rows').innerHTML=''; purN=0; addPurRow();
+  document.getElementById('pur-date').value=today;
+}
+async function savePurchase() {
+  const date=g('pur-date'), vendor=g('pur-vendor');
+  if(!date||!vendor){toast('⚠ Date and Vendor required',true);return}
+  const rows=[...document.querySelectorAll('#pur-rows .item-row')];
+  if(!rows.length){toast('⚠ Add at least one item',true);return}
+  const items=[]; let ok=true;
+  rows.forEach(row=>{
+    const item=row.querySelector('.sel-item').value.trim();
+    const qty=+row.querySelector('.p-qty').value||0;
+    if(!item||qty<=0){ok=false;return}
+    const rate=+row.querySelector('.p-rate').value||0;
+    items.push({item,unit:row.querySelector('.p-unit').value.trim(),rate,qty,amount:rate*qty});
+  });
+  if(!ok){toast('⚠ Item and qty required for all rows',true);return}
+  try {
+    await call('savePurchase',{date,invoice:g('pur-invoice'),vendor,vendorContact:g('pur-contact'),vendorAddr:g('pur-addr'),lot:g('pur-lot'),items});
+    toast('✅ Purchase saved!'); clearPurForm(); await loadAll();
+  } catch(e){toast('❌ Save failed: '+e.message,true)}
+}
+
+// ════════════════════════════════════════
+//  ISSUE FORM
+// ════════════════════════════════════════
+function addIssRow() {
+  issN++;
+  const id='ir'+issN;
+  const items = masterItems();
+  const itemOpts = '<option value="">— Select Item —</option>' +
+    items.map(it=>`<option value="${esc(it.name)}" data-unit="${esc(it.unit)}">${esc(it.name)}${it.unit?' ('+it.unit+')':''}</option>`).join('');
+  const d=document.createElement('div');
+  d.id=id; d.className='item-row';
+  d.innerHTML=`
+    <div><select class="sel-item" onchange="onIssItemChange(this)">${itemOpts}</select></div>
+    <div><input type="text" class="i-unit" placeholder="Unit" readonly></div>
+    <div><input type="number" class="i-rate fifo-auto" placeholder="Auto FIFO" min="0" step="0.01" oninput="calcAmt(this,'i-rate','i-qty','i-amt')" title="FIFO rate — auto filled, editable if needed"></div>
+    <div><input type="number" class="i-qty" placeholder="0" min="0" step="0.001" oninput="calcAmt(this,'i-rate','i-qty','i-amt')"></div>
+    <div><input type="number" class="i-amt" readonly></div>
+    <div><button class="del-btn" onclick="document.getElementById('${id}').remove()">🗑</button></div>`;
+  document.getElementById('iss-rows').appendChild(d);
+}
+function onIssItemChange(sel) {
+  const opt = sel.options[sel.selectedIndex];
+  const row = sel.closest('.item-row');
+  row.querySelector('.i-unit').value = opt.dataset.unit||'';
+  // Apply FIFO rate
+  const itemName = sel.value;
+  if (itemName) {
+    const fifo = getFIFORate(itemName);
+    const rateEl = row.querySelector('.i-rate');
+    if (fifo !== null) {
+      rateEl.value = fifo.toFixed(2);
+      rateEl.title = 'FIFO rate: ₹'+fifo.toFixed(2)+' — editable if needed';
+    } else {
+      rateEl.value='';
+      rateEl.title='No purchase history found — enter rate manually';
+    }
+    calcAmt(rateEl,'i-rate','i-qty','i-amt');
+  }
+}
+function clearIssForm() {
+  ['iss-date','iss-to','iss-remark'].forEach(id=>v(id,''));
+  document.getElementById('iss-lot').value='';
+  document.getElementById('iss-rows').innerHTML=''; issN=0; addIssRow();
+  document.getElementById('iss-date').value=today;
+}
+async function saveIssue() {
+  const date=g('iss-date'), lot=g('iss-lot');
+  if(!date){toast('⚠ Date required',true);return}
+  if(!lot){toast('⚠ LOT Code required for issue',true);return}
+  const rows=[...document.querySelectorAll('#iss-rows .item-row')];
+  if(!rows.length){toast('⚠ Add at least one item',true);return}
+  const items=[]; let ok=true;
+  rows.forEach(row=>{
+    const item=row.querySelector('.sel-item').value.trim();
+    const qty=+row.querySelector('.i-qty').value||0;
+    if(!item||qty<=0){ok=false;return}
+    const rate=+row.querySelector('.i-rate').value||0;
+    items.push({item,unit:row.querySelector('.i-unit').value.trim(),rate,qty,amount:rate*qty,fifoRate:rate});
+  });
+  if(!ok){toast('⚠ Item and qty required for all rows',true);return}
+  try {
+    await call('saveIssue',{date,lot,issuedTo:g('iss-to'),remark:g('iss-remark'),items});
+    toast('✅ Issue saved!'); clearIssForm(); await loadAll();
+  } catch(e){toast('❌ Save failed: '+e.message,true)}
+}
+
+// ════════════════════════════════════════
+//  DELETE
+// ════════════════════════════════════════
+async function del(action,id,label) {
+  if(!confirm('Delete this '+label+' entry? Cannot be undone.'))return;
+  try{await call(action,{id});toast('🗑 Deleted');await loadAll();}
+  catch(e){toast('❌ Delete failed: '+e.message,true)}
+}
+
+// ════════════════════════════════════════
+//  TABLES
+// ════════════════════════════════════════
+function renderPurTable() {
+  const from=g('pf-from'),to=g('pf-to'),vendor=g('pf-vendor').toLowerCase(),
+        lot=g('pf-lot').toLowerCase(),item=g('pf-item').toLowerCase();
+  let rows=[],n=0,total=0;
+  DB.purchases.filter(r=>{
+    if(from&&r.date<from)return false;if(to&&r.date>to)return false;
+    if(vendor&&!(r.vendor||'').toLowerCase().includes(vendor))return false;
+    if(lot&&!(r.lot||'').toLowerCase().includes(lot))return false;
+    if(item&&!r.item.toLowerCase().includes(item))return false;
+    return true;
+  }).forEach(r=>{
+    n++;total+=r.amount;
+    rows.push(`<tr>
+      <td class="num">${n}</td><td>${r.date}</td>
+      <td style="font-family:var(--mono);font-size:12px">${r.invoice||'—'}</td>
+      <td><b>${r.vendor}</b>${r.vendorContact?`<br><span style="color:var(--ink-light);font-size:11px">${r.vendorContact}</span>`:''}</td>
+      <td style="font-size:12px;color:var(--ink-mid)">${r.vendorAddr||'—'}</td>
+      <td>${r.lot?`<span class="badge badge-lot">${r.lot}</span>`:'—'}</td>
+      <td>${r.item}</td><td>${r.unit||'—'}</td>
+      <td class="num">₹${fmt(r.rate)}</td><td class="num">${fmt(r.qty,3)}</td>
+      <td class="num">₹${fmt(r.amount)}</td>
+      <td><button class="del-btn" onclick="del('deletePurchase','${r.id}','Purchase')">🗑</button></td>
+    </tr>`);
+  });
+  if(!rows.length)rows.push(`<tr><td colspan="12"><div class="empty"><div class="empty-icon">📦</div>No records found.</div></td></tr>`);
+  else rows.push(`<tr class="total-row"><td colspan="9">TOTAL</td><td></td><td class="num">₹${fmt(total)}</td><td></td></tr>`);
+  document.getElementById('pur-tbody').innerHTML=rows.join('');
+}
+
+function renderIssTable() {
+  const from=g('if-from'),to=g('if-to'),lot=g('if-lot').toLowerCase(),
+        dept=g('if-dept').toLowerCase(),item=g('if-item').toLowerCase();
+  let rows=[],n=0,total=0;
+  DB.issues.filter(r=>{
+    if(from&&r.date<from)return false;if(to&&r.date>to)return false;
+    if(lot&&!(r.lot||'').toLowerCase().includes(lot))return false;
+    if(dept&&!(r.issuedTo||'').toLowerCase().includes(dept))return false;
+    if(item&&!r.item.toLowerCase().includes(item))return false;
+    return true;
+  }).forEach(r=>{
+    n++;total+=r.amount;
+    rows.push(`<tr>
+      <td class="num">${n}</td><td>${r.date}</td>
+      <td><span class="badge badge-lot">${r.lot||'—'}</span></td>
+      <td>${r.issuedTo||'—'}</td><td>${r.item}</td><td>${r.unit||'—'}</td>
+      <td class="num"><span class="fifo-tag">FIFO</span> ₹${fmt(r.fifoRate||r.rate)}</td>
+      <td class="num">${fmt(r.qty,3)}</td>
+      <td class="num">₹${fmt(r.amount)}</td>
+      <td style="font-size:12px;color:var(--ink-mid)">${r.remark||'—'}</td>
+      <td><button class="del-btn" onclick="del('deleteIssue','${r.id}','Issue')">🗑</button></td>
+    </tr>`);
+  });
+  if(!rows.length)rows.push(`<tr><td colspan="11"><div class="empty"><div class="empty-icon">🧵</div>No records found.</div></td></tr>`);
+  else rows.push(`<tr class="total-row"><td colspan="7">TOTAL</td><td></td><td class="num">₹${fmt(total)}</td><td colspan="2"></td></tr>`);
+  document.getElementById('iss-tbody').innerHTML=rows.join('');
+}
+
+// ════════════════════════════════════════
+//  SUMMARY
+// ════════════════════════════════════════
+function renderStatCards() {
+  const purVal=DB.purchases.reduce((s,r)=>s+r.amount,0);
+  const issVal=DB.issues.reduce((s,r)=>s+r.amount,0);
+  const lots=new Set(DB.issues.map(r=>r.lot).filter(Boolean));
+  setText('s-pur','₹'+fmt(purVal));setText('s-iss','₹'+fmt(issVal));
+  setText('s-bal','₹'+fmt(purVal-issVal));setText('s-lots',lots.size);
+}
+
+function itemMap() {
+  const m={};
+  DB.purchases.forEach(r=>{const k=r.item.toLowerCase();m[k]=m[k]||{name:r.item,unit:r.unit||'',pQ:0,pV:0,iQ:0,iV:0};m[k].pQ+=r.qty;m[k].pV+=r.amount;});
+  DB.issues.forEach(r=>{const k=r.item.toLowerCase();m[k]=m[k]||{name:r.item,unit:r.unit||'',pQ:0,pV:0,iQ:0,iV:0};m[k].iQ+=r.qty;m[k].iV+=r.amount;});
+  return m;
+}
+
+function renderItemSummary() {
+  const f=g('sf-item').toLowerCase();
+  const m=itemMap();let rows=[],tPQ=0,tPV=0,tIQ=0,tIV=0;
+  Object.values(m).filter(v=>!f||v.name.toLowerCase().includes(f)).forEach(v=>{
+    tPQ+=v.pQ;tPV+=v.pV;tIQ+=v.iQ;tIV+=v.iV;
+    rows.push(`<tr><td><b>${v.name}</b></td><td>${v.unit}</td>
+      <td class="num"><span class="badge badge-buy">${fmt(v.pQ,3)}</span></td><td class="num">₹${fmt(v.pV)}</td>
+      <td class="num"><span class="badge badge-iss">${fmt(v.iQ,3)}</span></td><td class="num">₹${fmt(v.iV)}</td>
+      <td class="num"><b>${fmt(v.pQ-v.iQ,3)}</b></td><td class="num"><b>₹${fmt(v.pV-v.iV)}</b></td></tr>`);
+  });
+  if(!rows.length)rows.push(`<tr><td colspan="8"><div class="empty"><div class="empty-icon">📊</div>No data yet.</div></td></tr>`);
+  else rows.push(`<tr class="total-row"><td>TOTAL</td><td></td><td class="num">${fmt(tPQ,3)}</td><td class="num">₹${fmt(tPV)}</td><td class="num">${fmt(tIQ,3)}</td><td class="num">₹${fmt(tIV)}</td><td class="num">${fmt(tPQ-tIQ,3)}</td><td class="num">₹${fmt(tPV-tIV)}</td></tr>`);
+  document.getElementById('sum-item-tbody').innerHTML=rows.join('');
+}
+
+function renderLotSummary() {
+  const f=g('sf-lot').toLowerCase();
+  const lots={};
+  DB.purchases.forEach(r=>{if(r.lot){lots[r.lot]=lots[r.lot]||{p:[],i:[]};lots[r.lot].p.push(r);}});
+  DB.issues.forEach(r=>{if(r.lot){lots[r.lot]=lots[r.lot]||{p:[],i:[]};lots[r.lot].i.push(r);}});
+  const keys=Object.keys(lots).filter(l=>!f||l.toLowerCase().includes(f)).sort();
+  if(!keys.length){document.getElementById('lot-container').innerHTML=`<div class="empty"><div class="empty-icon">🏷</div>No LOT records.</div>`;return;}
+  let html='';
+  keys.forEach(lot=>{
+    const d=lots[lot];
+    const pV=d.p.reduce((s,x)=>s+x.amount,0),iV=d.i.reduce((s,x)=>s+x.amount,0);
+    const items={};
+    d.p.forEach(x=>{items[x.item]=items[x.item]||{pQ:0,pV:0,iQ:0,iV:0,unit:x.unit};items[x.item].pQ+=x.qty;items[x.item].pV+=x.amount;});
+    d.i.forEach(x=>{items[x.item]=items[x.item]||{pQ:0,pV:0,iQ:0,iV:0,unit:x.unit};items[x.item].iQ+=x.qty;items[x.item].iV+=x.amount;});
+    html+=`<div class="card" style="margin-bottom:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:10px">
+        <span class="badge badge-lot" style="font-size:13px;padding:4px 14px">${lot}</span>
+        <div style="display:flex;gap:20px">
+          <div><span style="font-size:11px;color:var(--ink-light)">Purchased</span><br><b style="color:var(--buy)">₹${fmt(pV)}</b></div>
+          <div><span style="font-size:11px;color:var(--ink-light)">Issued</span><br><b style="color:var(--iss)">₹${fmt(iV)}</b></div>
+          <div><span style="font-size:11px;color:var(--ink-light)">Balance</span><br><b>₹${fmt(pV-iV)}</b></div>
+        </div>
+      </div>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Item</th><th>Unit</th><th>Pur Qty</th><th>Pur Value</th><th>Iss Qty</th><th>Iss Value</th><th>Bal Qty</th><th>Bal Value</th></tr></thead>
+        <tbody>${Object.entries(items).map(([name,v_])=>`<tr>
+          <td>${name}</td><td>${v_.unit}</td>
+          <td class="num">${fmt(v_.pQ,3)}</td><td class="num">₹${fmt(v_.pV)}</td>
+          <td class="num">${fmt(v_.iQ,3)}</td><td class="num">₹${fmt(v_.iV)}</td>
+          <td class="num"><b>${fmt(v_.pQ-v_.iQ,3)}</b></td><td class="num"><b>₹${fmt(v_.pV-v_.iV)}</b></td>
+        </tr>`).join('')}</tbody>
+      </table></div></div>`;
+  });
+  document.getElementById('lot-container').innerHTML=html;
+}
+
+function renderMovement() {
+  const from=g('mf-from'),to=g('mf-to'),type=g('mf-type'),
+        item=g('mf-item').toLowerCase(),lot=g('mf-lot').toLowerCase();
+  const entries=[];
+  if(!type||type==='purchase') DB.purchases.forEach(r=>entries.push({date:r.date,type:'purchase',ref:r.invoice||'',lot:r.lot||'',party:r.vendor,item:r.item,unit:r.unit||'',rate:r.rate,qty:r.qty,amount:r.amount}));
+  if(!type||type==='issue')    DB.issues.forEach(r=>entries.push({date:r.date,type:'issue',ref:'',lot:r.lot,party:r.issuedTo,item:r.item,unit:r.unit||'',rate:r.fifoRate||r.rate,qty:r.qty,amount:r.amount}));
+  entries.sort((a,b)=>a.date.localeCompare(b.date));
+  let rows=[],tIn=0,tOut=0;
+  entries.filter(e=>{
+    if(from&&e.date<from)return false;if(to&&e.date>to)return false;
+    if(item&&!e.item.toLowerCase().includes(item))return false;
+    if(lot&&!e.lot.toLowerCase().includes(lot))return false;
+    return true;
+  }).forEach(e=>{
+    const p=e.type==='purchase';
+    if(p)tIn+=e.amount;else tOut+=e.amount;
+    rows.push(`<tr>
+      <td>${e.date}</td>
+      <td><span class="badge ${p?'badge-buy':'badge-iss'}">${p?'PURCHASE':'ISSUE'}</span></td>
+      <td style="font-family:var(--mono);font-size:12px">${e.ref||'—'} ${e.lot?`<span class="badge badge-lot">${e.lot}</span>`:''}</td>
+      <td>${e.party||'—'}</td><td>${e.item}</td><td>${e.unit}</td>
+      <td class="num">${p?'₹'+fmt(e.rate):`<span class="fifo-tag">FIFO</span> ₹${fmt(e.rate)}`}</td>
+      <td class="num" style="color:var(--buy)">${p?fmt(e.qty,3):'—'}</td>
+      <td class="num" style="color:var(--iss)">${!p?fmt(e.qty,3):'—'}</td>
+      <td class="num">₹${fmt(e.amount)}</td>
+    </tr>`);
+  });
+  if(!rows.length)rows.push(`<tr><td colspan="10"><div class="empty"><div class="empty-icon">📋</div>No records found.</div></td></tr>`);
+  else rows.push(`<tr class="total-row"><td colspan="7">TOTAL</td><td class="num">₹${fmt(tIn)}</td><td class="num">₹${fmt(tOut)}</td><td class="num">₹${fmt(tIn-tOut)}</td></tr>`);
+  document.getElementById('mov-tbody').innerHTML=rows.join('');
+}
+
+function showSumTab(tab) {
+  ['item','lot','movement'].forEach(t=>{
+    document.getElementById('sum-'+t).style.display=t===tab?'':'none';
+    document.getElementById('stab-'+t).className=t===tab?'btn btn-primary':'btn btn-ghost';
+  });
+  if(tab==='item')renderItemSummary();
+  if(tab==='lot')renderLotSummary();
+  if(tab==='movement')renderMovement();
+}
+
+// ════════════════════════════════════════
+//  NAVIGATION
+// ════════════════════════════════════════
+function switchPage(page) {
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(t=>t.classList.remove('active'));
+  document.getElementById('page-'+page).classList.add('active');
+  document.querySelector(`.nav-tab[onclick*="${page}"]`).classList.add('active');
+  if(page==='summary'){renderStatCards();renderItemSummary();}
+  if(page==='master'){renderMasterLists();}
+}
+
+// ════════════════════════════════════════
+//  UTILITIES
+// ════════════════════════════════════════
+function fmt(n,dec=2){return Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:dec,maximumFractionDigits:dec})}
+function g(id){return document.getElementById(id).value}
+function v(id,val){document.getElementById(id).value=val}
+function setText(id,t){const el=document.getElementById(id);if(el)el.textContent=t}
+function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function loader(on){document.getElementById('loader').classList.toggle('show',on)}
+function clearFilt(...ids){ids.forEach(id=>{const el=document.getElementById(id);if(el)el.value=''})}
+function toast(msg,isErr=false){
+  const t=document.getElementById('toast');
+  t.textContent=msg;t.className=isErr?'err show':'show';
+  setTimeout(()=>t.className='',3500);
+}
+function calcAmt(el,rC,qC,aC){
+  const row=el.closest('.item-row');
+  const r=+row.querySelector('.'+rC).value||0;
+  const q=+row.querySelector('.'+qC).value||0;
+  row.querySelector('.'+aC).value=q?(r*q).toFixed(2):'';
+}
+function exportCSV(){
+  const m=itemMap();
+  let csv='Item,Unit,Purchase Qty,Purchase Value,Issue Qty,Issue Value,Balance Qty,Balance Value\n';
+  Object.values(m).forEach(v_=>{csv+=`"${v_.name}","${v_.unit}",${v_.pQ},${v_.pV},${v_.iQ},${v_.iV},${v_.pQ-v_.iQ},${v_.pV-v_.iV}\n`;});
+  const a=document.createElement('a');
+  a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv);
+  a.download='stock_'+new Date().toISOString().slice(0,10)+'.csv';
+  a.click();
+}
+function openGuide(){document.getElementById('guide-modal').style.display='block'}
+function closeGuide(){document.getElementById('guide-modal').style.display='none'}
+</script>
+</body>
+</html>
